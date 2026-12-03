@@ -121,7 +121,7 @@
     });
     return best;
   }
-  var LAZY = ['data-src', 'data-lazy-src', 'data-original', 'data-lazy', 'data-url', 'data-echo', 'data-cfsrc', 'data-pagespeed-lazy-src', 'src'];
+  var LAZY = ['data-src', 'data-lazy-src', 'data-original', 'data-lazy', 'data-url', 'data-echo', 'data-cfsrc', 'data-mdr-src', 'data-pagespeed-lazy-src', 'src'];
 
   function imgUrl(el, base) {
     var cand = '';
@@ -148,17 +148,21 @@
       var inner = new DOMParser().parseFromString(ns.textContent || '', 'text/html');
       inner.querySelectorAll('img').forEach(function (im) { extra.push(im); });
     });
-    var imgs = Array.prototype.slice.call(doc.querySelectorAll('img')).concat(extra);
+    var madara = Array.prototype.slice.call(doc.querySelectorAll('.reading-content img, .page-break img, img.wp-manga-chapter-img, img.wp-manga-chapterimg'));
+    var imgs = (madara.length ? madara : Array.prototype.slice.call(doc.querySelectorAll('img'))).concat(extra);
     var items = [];
     imgs.forEach(function (el, order) {
       var url = imgUrl(el, base);
       if (!url || !/^https?:/i.test(url) || BAD_SRC.test(url)) return;
+      var madaraImg = /wp-manga-chapter-img|wp-manga-chapterimg/.test(el.className || '') || (el.closest && el.closest('.reading-content, .page-break'));
       var w = parseInt(el.getAttribute('width'), 10), h = parseInt(el.getAttribute('height'), 10);
-      if ((w && w < 200) || (h && h < 200)) return;
+      if (!madaraImg && ((w && w < 200) || (h && h < 200))) return;
       var cls = ((el.className || '') + ' ' + (el.id || '')).toLowerCase();
-      if (/logo|icon|avatar|banner|\bad\b|ads/.test(cls)) return;
-      items.push({ el: el, url: url, order: order });
+      if (/logo|icon|avatar|banner|\bad\b|ads/.test(cls) && !madaraImg) return;
+      items.push({ el: el, url: url, order: order, madara: !!madaraImg });
     });
+    var madaraItems = items.filter(function (it) { return it.madara; });
+    if (madaraItems.length) items = madaraItems;
     // group by parent chain: choose the ancestor that holds the most candidate images (the reader)
     var score = new Map();
     items.forEach(function (it) {

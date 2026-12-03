@@ -10,15 +10,26 @@
   };
 
   var STORE = 'kdich.settings.v1';
+  var BUSY_GEMINI = /^gemini-3\.(8|6)-flash$/;
+  var GEMINI_FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
+
   KD.loadSettings = function () {
     var s = {};
     try { s = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) {}
     var p = KD.PRESETS[s.provider] ? s.provider : 'gemini';
     var pre = KD.PRESETS[p];
+    var model = s.model || pre.model;
+    if (p === 'gemini' && BUSY_GEMINI.test(model)) {
+      model = pre.model; // gemini-3.5-flash-lite
+      try {
+        s.provider = p; s.model = model;
+        localStorage.setItem(STORE, JSON.stringify({ provider: p, key: s.key || '', model: model, stt: s.stt || pre.stt, base: pre.base }));
+      } catch (e2) {}
+    }
     return {
       provider: p,
       key: s.key || '',
-      model: s.model || pre.model,
+      model: model,
       stt: s.stt || pre.stt,
       base: p === 'custom' ? (s.base || '') : pre.base
     };
@@ -33,6 +44,7 @@
     nokey: 'Chưa có khoá API. Mở phần Cài đặt ở trên, chọn nhà cung cấp và dán khoá vào.',
     badkey: 'Khoá API không đúng hoặc không có quyền. Kiểm tra lại khoá trong Cài đặt.',
     quota: 'Hết lượt dùng miễn phí hoặc gọi quá nhanh (lỗi 429). Đợi khoảng một phút rồi thử lại, hoặc dùng khoá/gói khác.',
+    busy: 'Máy chủ AI đang quá tải (lỗi 503). Thử lại sau ít phút, hoặc đổi mô hình trong Cài đặt.',
     refusal: 'Mô hình AI từ chối xử lý nội dung này (phía nhà cung cấp trả về từ chối). Thử nhà cung cấp khác trong Cài đặt hoặc thử trang/đoạn khác.',
     cors: 'Trình duyệt không kết nối được tới máy chủ AI (mạng, CORS hoặc sai địa chỉ). Kiểm tra mạng và địa chỉ API trong Cài đặt.',
     badjson: 'AI trả kết quả sai định dạng. Thử lại, hoặc đổi mô hình mạnh hơn trong Cài đặt.',
@@ -55,6 +67,7 @@
     detail = detail.slice(0, 200);
     var kind = 'server';
     if (status === 429) kind = 'quota';
+    else if (status === 503 || status === 502 || status === 504) kind = 'busy';
     else if (status === 401 || status === 403 || /api key not valid|invalid api key|incorrect api key/i.test(detail)) kind = 'badkey';
     else if (status === 404 || /model.*(not found|does not exist|not supported)/i.test(detail)) kind = 'model';
     else if (status === 413) kind = 'toobig';
@@ -64,12 +77,33 @@
 
   async function post(url, headers, body, isForm) {
     var r;
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 60000) : null;
     try {
-      r = await fetch(url, { method: 'POST', headers: headers, body: isForm ? body : JSON.stringify(body) });
-    } catch (e) { throw AIError('cors'); }
+      r = await fetch(url, { method: 'POST', headers: headers, body: isForm ? body : JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
+    } catch (e) {
+      var m = String((e && e.name) || '') + ' ' + String((e && e.message) || e || '');
+      if (/AbortError|abort|timeout/i.test(m)) { var te = AIError('busy'); te.detail = 'hết thời gian chờ'; throw te; }
+      throw AIError('cors');
+    } finally { if (timer) clearTimeout(timer); }
     var t = await r.text();
     if (!r.ok) throw httpError(r.status, t);
     try { return JSON.parse(t); } catch (e2) { throw AIError('badjson'); }
+  }
+
+  function isRetryable(e) {
+    if (!e) return false;
+    if (e.aiKind === 'quota' || e.aiKind === 'busy' || e.aiKind === 'cors') return true;
+    if (e.status === 429 || e.status === 502 || e.status === 503 || e.status === 504) return true;
+    return /abort|timeout|Failed to fetch|Load failed|NetworkError|high demand|overloaded|unavailable|UNAVAILABLE/i.test(String((e && e.message) || ''));
+  }
+
+  function geminiModelList(preferred) {
+    var list = [];
+    function add(m) { if (m && list.indexOf(m) < 0) list.push(m); }
+    add(preferred);
+    GEMINI_FALLBACKS.forEach(add);
+    return list;
   }
 
   function needKey(s) { if (!s.key) throw AIError('nokey'); }
@@ -79,20 +113,42 @@
 
   async function geminiGenerate(s, parts, schema) {
     needKey(s);
-    var url = s.base.replace(/\/$/, '') + '/models/' + encodeURIComponent(s.model) + ':generateContent';
-    var body = {
-      contents: [{ role: 'user', parts: parts }],
-      generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2 },
-      safetySettings: SAFETY_OFF
-    };
-    var d = await post(url, { 'Content-Type': 'application/json', 'x-goog-api-key': s.key }, body);
-    if (d.promptFeedback && d.promptFeedback.blockReason) throw AIError('refusal');
-    var c = d.candidates && d.candidates[0];
-    if (!c) throw AIError('refusal');
-    if (c.finishReason && /SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/i.test(c.finishReason)) throw AIError('refusal');
-    var text = (c.content && c.content.parts || []).map(function (p) { return p.text || ''; }).join('');
-    if (!text) throw AIError('refusal');
-    try { return KD.parseJsonLoose(text); } catch (e) { throw AIError('badjson'); }
+    var models = geminiModelList(s.model);
+    var last;
+    for (var i = 0; i < models.length; i++) {
+      var model = models[i];
+      try {
+        if (i > 0 && typeof KD.status === 'function') KD.status('Mô hình đang quá tải, đang thử ' + model + '…');
+        var url = s.base.replace(/\/$/, '') + '/models/' + encodeURIComponent(model) + ':generateContent';
+        var body = {
+          contents: [{ role: 'user', parts: parts }],
+          generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2 },
+          safetySettings: SAFETY_OFF
+        };
+        var d = await post(url, { 'Content-Type': 'application/json', 'x-goog-api-key': s.key }, body);
+        if (d.promptFeedback && d.promptFeedback.blockReason) throw AIError('refusal');
+        var c = d.candidates && d.candidates[0];
+        if (!c) throw AIError('refusal');
+        if (c.finishReason && /SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/i.test(c.finishReason)) throw AIError('refusal');
+        var text = (c.content && c.content.parts || []).map(function (p) { return p.text || ''; }).join('');
+        if (!text) throw AIError('refusal');
+        var parsed;
+        try { parsed = KD.parseJsonLoose(text); } catch (e) { throw AIError('badjson'); }
+        if (model !== s.model) {
+          s.model = model;
+          try {
+            var cur = KD.loadSettings();
+            cur.model = model;
+            KD.saveSettings(cur);
+          } catch (e3) {}
+        }
+        return parsed;
+      } catch (e) {
+        last = e;
+        if (!isRetryable(e) || i === models.length - 1) throw e;
+      }
+    }
+    throw last;
   }
 
   var CUE_SCHEMA = { type: 'ARRAY', items: { type: 'OBJECT', properties: { start: { type: 'NUMBER' }, end: { type: 'NUMBER' }, text: { type: 'STRING' } }, required: ['start', 'end', 'text'] } };

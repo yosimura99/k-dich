@@ -223,7 +223,7 @@
     return { div: div, cap: cap, left: left };
   }
 
-  var FATAL = { nokey: 1, badkey: 1, quota: 1, model: 1, cors: 1 };
+  var FATAL = { nokey: 1, badkey: 1, quota: 1, busy: 1, model: 1, cors: 1 };
 
   async function processPages(sources) {
     // sources: [{ get: async () => Blob, name }]
@@ -265,14 +265,34 @@
     KD.status((cancelled ? 'Đã dừng. ' : 'Xong. ') + 'Đã dịch ' + done + '/' + total + ' trang.', done === 0);
   }
 
+  function withStyleList(url) {
+    try {
+      var u = new URL(url);
+      if (u.searchParams.get('style') === 'list') return url;
+      u.searchParams.set('style', 'list');
+      return u.toString();
+    } catch (e) { return /[?&]style=list/.test(url) ? url : url + (url.indexOf('?') >= 0 ? '&' : '?') + 'style=list'; }
+  }
+
   async function runComicUrl(url) {
     activeSettings();
     KD.status('Đang đọc trang truyện…');
+    var looksComic = function (t) { return /<img|data-src|wp-manga-chapter-img|reading-content/i.test(t); };
     var html;
-    try { html = await KD.fetchText(url, function (t) { return /<img/i.test(t); }); }
-    catch (e) { throw KD.fail('Không đọc được trang này (bị chặn hoặc máy chủ trung gian đang bận). Lưu ảnh truyện vào máy rồi bấm "Chọn ảnh truyện".'); }
+    try { html = await KD.fetchText(url, looksComic); }
+    catch (e) { throw KD.fail('Không đọc được trang này (trang chặn máy chủ trung gian hoặc Cloudflare đang bận). Lưu từng trang ảnh vào máy rồi bấm "Chọn ảnh truyện" để dịch.'); }
     var imgs = KD.extractComicImages(html, url);
-    if (!imgs.length) throw KD.fail('Không tìm thấy ảnh truyện trong trang này (có thể trang tải ảnh bằng JavaScript hoặc cần đăng nhập). Lưu ảnh vào máy rồi bấm "Chọn ảnh truyện".');
+    if (!imgs.length && /wp-manga|madara|reading-content|wp-manga-chapter-img/i.test(html)) {
+      var listed = withStyleList(url);
+      if (listed !== url) {
+        KD.status('Đang thử kiểu đọc danh sách…');
+        try {
+          html = await KD.fetchText(listed, looksComic);
+          imgs = KD.extractComicImages(html, listed);
+        } catch (e2) {}
+      }
+    }
+    if (!imgs.length) throw KD.fail('Không tìm thấy ảnh truyện trong trang này (có thể trang tải ảnh bằng JavaScript hoặc cần đăng nhập). Lưu từng trang ảnh vào máy rồi bấm "Chọn ảnh truyện" để dịch.');
     KD.status('Tìm thấy ' + imgs.length + ' ảnh. Bắt đầu dịch…');
     await processPages(imgs.map(function (u) {
       return { get: function () { return KD.fetchBlobSmart(u, { kind: 'image', timeout: 45000 }); } };

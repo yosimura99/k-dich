@@ -1,5 +1,5 @@
-var CACHE = 'kdich-shell-v1';
-var SHELL = ['./', './index.html', './style.css', './net.js?v=1', './lib.js?v=1', './ai.js?v=1', './app.js?v=1', './manifest.webmanifest', './apple-touch-icon.png', './icons/icon-192.png'];
+var CACHE = 'kdich-shell-v2';
+var SHELL = ['./', './index.html', './style.css', './net.js?v=2', './lib.js?v=2', './ai.js?v=2', './app.js?v=2', './manifest.webmanifest', './apple-touch-icon.png', './icons/icon-192.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });

@@ -63,11 +63,14 @@
     'https://cobaltapi.cjs.nz/'
   ];
 
+  // cors.dev first: no key, 6 MiB, works for large Madara chapter HTML (allorigins /get truncates ~64KB).
   var PROXIES = [
-    function (u) { return { url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(u), json: true }; },
+    function (u) { return { url: 'https://proxy.cors.dev/' + u }; },
+    function (u) { return { url: 'https://proxy.cors.dev/?url=' + encodeURIComponent(u) }; },
+    function (u) { return { url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) }; },
     function (u) { return { url: 'https://cors.eu.org/' + u }; },
     function (u) { return { url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) }; },
-    function (u) { return { url: 'https://corsproxy.io/?url=' + encodeURIComponent(u) }; }
+    function (u) { return { url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(u), json: true }; }
   ];
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -105,18 +108,27 @@
     var last = new Error('Không đọc được trang');
     var tries = [{ url: url, direct: true }].concat(PROXIES.map(function (p) { return p(url); }));
     for (var i = 0; i < tries.length; i++) {
-      try {
-        var r = await fetchWithTimeout(tries[i].url, {}, 20000);
-        if (!r.ok) { last = new Error('HTTP ' + r.status); continue; }
-        var t;
-        if (tries[i].json) {
-          var d = await safeJson(r);
-          t = d && d.contents;
-        } else {
-          t = await r.text();
-        }
-        if (t && t.length > 40 && (!check || check(t))) return t;
-      } catch (e) { last = e; }
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          if (attempt) await sleep(1200);
+          var r = await fetchWithTimeout(tries[i].url, { referrerPolicy: 'no-referrer' }, 30000);
+          if (!r.ok) {
+            last = new Error('HTTP ' + r.status);
+            if (r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504 || r.status === 520 || r.status === 522) continue;
+            break;
+          }
+          var t;
+          if (tries[i].json) {
+            var d = await safeJson(r);
+            t = d && d.contents;
+          } else {
+            t = await r.text();
+          }
+          if (t && t.length > 40 && (!check || check(t))) return t;
+          last = new Error('empty');
+          break;
+        } catch (e) { last = e; }
+      }
     }
     throw last;
   }
@@ -324,7 +336,8 @@
   }
   // Fetch binary (video / image) as a Blob: direct first, then public CORS proxies.
   var BIN_PROXIES = [
-    function (u) { return 'https://corsproxy.io/?url=' + encodeURIComponent(u); },
+    function (u) { return 'https://proxy.cors.dev/' + u; },
+    function (u) { return 'https://proxy.cors.dev/?url=' + encodeURIComponent(u); },
     function (u) { return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u); },
     function (u) { return 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u); },
     function (u) { return 'https://cors.eu.org/' + u; }
