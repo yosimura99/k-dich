@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>K.Dịch</title>
+  <meta name="description" content="Dịch video sang phụ đề tiếng Việt và dịch truyện tranh bằng AI">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="K.Dịch">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="logo">K</div>
+      <div>
+        <h1>K.Dịch</h1>
+        <p class="tag">Video → phụ đề Việt · Truyện tranh → bản Việt</p>
+      </div>
+    </header>
+
+    <details class="card" id="settings">
+      <summary><b>Cài đặt AI</b> <span id="setsum" class="hint"></span></summary>
+      <label class="lbl" for="provider">Nhà cung cấp</label>
+      <select id="provider">
+        <option value="gemini">Google Gemini (có bản miễn phí)</option>
+        <option value="openai">OpenAI</option>
+        <option value="xai">xAI Grok</option>
+        <option value="custom">Tự nhập (tương thích OpenAI)</option>
+      </select>
+      <label class="lbl" for="apikey">Khoá API (chỉ lưu trên máy này)</label>
+      <input id="apikey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dán khoá API">
+      <div id="baseRow" hidden>
+        <label class="lbl" for="base">Địa chỉ API (base URL, ví dụ https://api.example.com/v1)</label>
+        <input id="base" type="url" autocapitalize="off" spellcheck="false" placeholder="https://…/v1">
+      </div>
+      <label class="lbl" for="model">Mô hình (xem ảnh + dịch)</label>
+      <input id="model" type="text" list="modelList" autocapitalize="off" spellcheck="false">
+      <datalist id="modelList"></datalist>
+      <div id="sttRow" hidden>
+        <label class="lbl" for="stt">Mô hình nghe tiếng (chuyển giọng thành chữ)</label>
+        <input id="stt" type="text" autocapitalize="off" spellcheck="false">
+      </div>
+      <p class="hint" id="provhint"></p>
+      <div class="row">
+        <button type="button" class="btn" id="saveKey">Lưu cài đặt</button>
+        <button type="button" class="btn ghost" id="clearKey">Xoá khoá</button>
+      </div>
+      <p class="hint">Khoá chỉ nằm trong bộ nhớ trình duyệt của bạn (localStorage) và được gửi thẳng tới nhà cung cấp AI đã chọn, không qua máy chủ nào khác.</p>
+    </details>
+
+    <form id="form" autocomplete="off">
+      <label class="sr" for="url">Link video hoặc trang truyện</label>
+      <textarea id="url" rows="3" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Dán link video (TikTok, Facebook, Telegram, YouTube…) hoặc link chương truyện tranh"></textarea>
+      <div class="seg" id="seg">
+        <button type="button" data-m="auto" class="on">Tự nhận</button>
+        <button type="button" data-m="video">Video</button>
+        <button type="button" data-m="comic">Truyện</button>
+      </div>
+      <button id="go" class="big-btn" type="submit">Dịch</button>
+      <div class="row">
+        <label class="btn" for="fvideo">Chọn file video</label>
+        <label class="btn" for="fimg">Chọn ảnh truyện</label>
+      </div>
+      <input id="fvideo" class="sr" type="file" accept="video/*,audio/*">
+      <input id="fimg" class="sr" type="file" accept="image/*" multiple>
+    </form>
+
+    <p id="status" role="status" aria-live="polite"></p>
+    <progress id="prog" max="1" value="0" hidden></progress>
+    <div class="row" id="stopRow" hidden><button type="button" class="btn ghost" id="stop">Dừng</button></div>
+
+    <section id="videoOut" class="card" hidden>
+      <h2>Phụ đề tiếng Việt</h2>
+      <video id="player" controls playsinline preload="metadata"></video>
+      <div class="row">
+        <a id="dlSrt" class="btn" download="phu-de-viet.srt" href="#">Tải .srt</a>
+        <a id="dlVtt" class="btn ghost" download="phu-de-viet.vtt" href="#">Tải .vtt</a>
+      </div>
+      <p class="hint">Phụ đề đã bật sẵn. Trong chế độ toàn màn hình của iPhone, bấm biểu tượng phụ đề để bật/tắt.</p>
+      <div class="cues" id="cues"></div>
+    </section>
+
+    <section id="comicOut" hidden>
+      <div id="pages"></div>
+    </section>
+
+    <section class="card">
+      <h2>Phím tắt iPhone (Chia sẻ → K.Dịch)</h2>
+      <ol>
+        <li>Mở app <b>Phím tắt</b> (Shortcuts) → bấm <b>+</b>, đặt tên <b>K.Dịch</b>.</li>
+        <li>Bấm biểu tượng <b>i</b> → bật <b>Hiện trong trang Chia sẻ</b> → loại nhận: <b>URL</b> và <b>Văn bản</b>.</li>
+        <li>Thêm thao tác <b>Mã hóa URL</b> (URL Encode), đầu vào là <b>Input của Phím tắt</b>.</li>
+        <li>Thêm thao tác <b>Mở URL</b>, địa chỉ:<br>
+          <code>https://yosimura99.github.io/k-dich/?url=</code>
+          rồi chèn biến <b>Văn bản đã mã hóa URL</b> ngay sau dấu <code>=</code>, không để khoảng trắng.</li>
+        <li>Bấm Xong. Trong TikTok, Facebook, trình duyệt… bấm Chia sẻ → <b>K.Dịch</b>.</li>
+      </ol>
+      <p class="hint">Trang cũng nhận <code>#url=…</code>. Lần đầu nếu không thấy K.Dịch, kéo xuống cuối trang chia sẻ → <b>Chỉnh sửa tác vụ</b> và bật nó.</p>
+    </section>
+
+    <p class="foot">Video: lấy bản video công khai (không riêng tư), nghe tiếng và dịch ra phụ đề Việt; nên dùng video dưới ~15 phút. Truyện: tải ảnh từ trang, AI đọc chữ rồi đè bản Việt lên đúng khung. Trang chặn tải hoặc tải ảnh bằng JavaScript thì chọn ảnh từ máy.</p>
+  </div>
+  <script src="net.js?v=1"></script>
+  <script src="lib.js?v=1"></script>
+  <script src="ai.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
