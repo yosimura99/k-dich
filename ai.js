@@ -3,7 +3,7 @@
   var KD = window.KD = window.KD || {};
 
   KD.PRESETS = {
-    gemini: { label: 'Google Gemini (có bản miễn phí)', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.8-flash', stt: '', models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'], keyUrl: 'https://aistudio.google.com/apikey', audio: true },
+    gemini: { label: 'Google Gemini (có bản miễn phí)', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.5-flash-lite', stt: '', models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'], keyUrl: 'https://aistudio.google.com/apikey', audio: true },
     openai: { label: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-6-luna', stt: 'whisper-1', models: ['gpt-6-luna', 'gpt-6.2-sol'], keyUrl: 'https://platform.openai.com/api-keys', audio: true },
     xai: { label: 'xAI Grok', base: 'https://api.x.ai/v1', model: 'grok-4.7', stt: 'grok-voice-transcribe-2.0', models: ['grok-4.7', 'grok-4.5', 'grok-4.3'], keyUrl: 'https://console.x.ai', audio: true },
     custom: { label: 'Tự nhập (tương thích OpenAI)', base: '', model: '', stt: 'whisper-1', models: [], keyUrl: '', audio: true }
